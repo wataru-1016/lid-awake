@@ -1,0 +1,113 @@
+import Foundation
+
+/// 外部コマンドの実行結果。
+struct CommandResult: Sendable {
+    let status: Int32
+    let output: String
+}
+
+enum Shell {
+    /// コマンドを実行し、標準出力と標準エラーをまとめて返す。
+    static func run(_ path: String, _ arguments: [String]) -> CommandResult {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        process.standardInput = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return CommandResult(status: -1, output: error.localizedDescription)
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return CommandResult(
+            status: process.terminationStatus,
+            output: String(data: data, encoding: .utf8) ?? ""
+        )
+    }
+}
+
+/// ある時点の電源の状態。
+struct PowerStatus: Sendable {
+    let isSleepDisabled: Bool
+    let isOnBattery: Bool
+    let batteryPercent: Int?
+    /// パスワードなしの sudo で切り替えられるか。自動 OFF はこれが true のときだけ働く。
+    let canSwitchWithoutPassword: Bool
+}
+
+enum ToggleOutcome: Sendable {
+    case succeeded
+    case cancelled
+    case failed(String)
+}
+
+enum PowerControl {
+    private static let pmsetPath = "/usr/bin/pmset"
+    private static let sudoPath = "/usr/bin/sudo"
+    private static let osascriptPath = "/usr/bin/osascript"
+    /// osascript で認証ダイアログをキャンセルしたときのエラー番号。
+    private static let userCancelledCode = "-128"
+
+    /// macOS の設定そのものを読む。アプリ側では状態を持たない。
+    static func readStatus() -> PowerStatus {
+        let settings = Shell.run(pmsetPath, ["-g"]).output
+        let battery = Shell.run(pmsetPath, ["-g", "batt"]).output
+        return PowerStatus(
+            isSleepDisabled: parseSleepDisabled(settings),
+            isOnBattery: battery.contains("'Battery Power'"),
+            batteryPercent: parseBatteryPercent(battery),
+            canSwitchWithoutPassword: Shell.run(
+                sudoPath, ["-n", "-l", pmsetPath, "-a", "disablesleep", "0"]
+            ).status == 0
+        )
+    }
+
+    /// `SleepDisabled 1` の行があれば ON。行が無いときは OFF として扱う。
+    static func parseSleepDisabled(_ text: String) -> Bool {
+        firstMatch(in: text, pattern: #"SleepDisabled\s+(\d+)"#) == "1"
+    }
+
+    static func parseBatteryPercent(_ text: String) -> Int? {
+        firstMatch(in: text, pattern: #"(\d+)%"#).flatMap { Int($0) }
+    }
+
+    /// まずパスワードなしの sudo を試す。通らず、かつ allowPrompt が true のときだけ
+    /// macOS の認証ダイアログを出す。自動 OFF のように人がいない場面では false にする。
+    static func setSleepDisabled(_ isDisabled: Bool, allowPrompt: Bool) -> ToggleOutcome {
+        let value = isDisabled ? "1" : "0"
+        let sudo = Shell.run(sudoPath, ["-n", pmsetPath, "-a", "disablesleep", value])
+        if sudo.status == 0 {
+            return .succeeded
+        }
+        guard allowPrompt else {
+            return .failed("パスワードなしの設定 (sudoers) が無いため切り替えられませんでした")
+        }
+        let script = """
+            do shell script "\(pmsetPath) -a disablesleep \(value)" \
+            with prompt "LidAwake がスリープ防止の設定を切り替えます。" \
+            with administrator privileges
+            """
+        let prompt = Shell.run(osascriptPath, ["-e", script])
+        if prompt.status == 0 {
+            return .succeeded
+        }
+        if prompt.output.contains(userCancelledCode) {
+            return .cancelled
+        }
+        return .failed(prompt.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func firstMatch(in text: String, pattern: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text)
+        else {
+            return nil
+        }
+        return String(text[range])
+    }
+}
