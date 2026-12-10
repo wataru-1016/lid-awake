@@ -7,8 +7,7 @@ if CommandLine.arguments.contains("--status") {
         print("sleepDisabled=\(status.isSleepDisabled) onBattery=\(status.isOnBattery) "
             + "battery=\(status.batteryPercent.map(String.init) ?? "unknown") "
             + "passwordlessOff=\(status.canTurnOffWithoutPassword) "
-            + "passwordlessOn=\(status.canTurnOnWithoutPassword) "
-            + "chargeLimit=\(status.chargeLimit.text)")
+            + "passwordlessOn=\(status.canTurnOnWithoutPassword)")
     case .failed(let reason):
         print("failed=\(reason)")
     }

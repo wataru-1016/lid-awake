@@ -17,7 +17,7 @@ func expect<T: Equatable>(_ name: String, _ actual: T, _ expected: T) {
 func status(on isSleepDisabled: Bool, battery isOnBattery: Bool, percent: Int = 80) -> PowerStatus {
     PowerStatus(
         isSleepDisabled: isSleepDisabled, isOnBattery: isOnBattery, batteryPercent: percent,
-        canTurnOffWithoutPassword: true, canTurnOnWithoutPassword: true, chargeLimit: .notSet
+        canTurnOffWithoutPassword: true, canTurnOnWithoutPassword: true
     )
 }
 
@@ -77,18 +77,6 @@ do {
     expect("許可: 全コマンド許可 → ON 可",
            PowerControl.parseCanSwitchWithoutPassword("    (ALL) NOPASSWD: ALL\n", to: true), true)
     expect("許可: 空の出力 → OFF 不可", PowerControl.parseCanSwitchWithoutPassword("", to: false), false)
-}
-
-// MARK: - 充電上限の読み取り
-
-do {
-    let limited = "Battery level limits:\n(\n        {\n        chargeSocLimitSoc = 80;\n    }\n)\n"
-    expect("充電上限: 80 → 80%", PowerControl.parseChargeLimit(limited), .percent(80))
-    expect("充電上限: 上限なしの文言 → なし",
-           PowerControl.parseChargeLimit("No battery level limits set\n"), .notSet)
-    expect("充電上限: 見出しだけ → なし", PowerControl.parseChargeLimit("Battery level limits:\n(\n)\n"), .notSet)
-    expect("充電上限: 空の出力 → 取得エラー",
-           PowerControl.parseChargeLimit(""), .unavailable("pmset の出力が想定と違う"))
 }
 
 // MARK: - これまでの動きが変わっていないこと

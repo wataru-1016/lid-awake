@@ -39,28 +39,8 @@ struct PowerStatus: Sendable, Equatable {
     let canTurnOffWithoutPassword: Bool
     /// パスワードなしの sudo で ON にできるか。自動 ON はこれが true のときだけ働く。
     let canTurnOnWithoutPassword: Bool
-    let chargeLimit: ChargeLimit
 }
 
-/// macOS が今バッテリーにかけている充電上限を読んだ結果。
-/// システム設定のスライダーで選んだ値ではない。最適化などで一時的にかかる上限もここに出る。
-enum ChargeLimit: Sendable, Equatable {
-    case percent(Int)
-    /// 読み取りはできたが、かかっている上限が 1 つも無い。
-    case notSet
-    /// 読み取れなかった。理由を利用者に見せる。
-    case unavailable(String)
-
-    var text: String {
-        switch self {
-        case .percent(let value): return "\(value)%"
-        case .notSet: return "なし"
-        case .unavailable(let reason): return "取得エラー (\(reason))"
-        }
-    }
-}
-
-/// 状態を読んだ結果。読み取れなかったときは、OFF や電源接続と見なさずに失敗として返す。
 enum StatusReading: Sendable {
     case ok(PowerStatus)
     case failed(String)
@@ -78,11 +58,6 @@ enum PowerControl {
     private static let osascriptPath = "/usr/bin/osascript"
     /// osascript で認証ダイアログをキャンセルしたときのエラー番号。
     private static let userCancelledCode = "-128"
-    private static let chargeLimitHeader = "Battery level limits"
-    /// 上限がかかっていないときに `pmset -g battlimit` が出す文言。
-    private static let noChargeLimitMessage = "No battery level limits set"
-    private static let chargeLimitKey = "chargeSocLimitSoc"
-    private static let validChargeLimits = 1...100
     /// `pmset -g` が正常に出力したときに必ず含まれる見出し。
     private static let settingsHeader = "System-wide power settings:"
     private static let batteryPowerMarker = "'Battery Power'"
@@ -104,8 +79,7 @@ enum PowerControl {
             isOnBattery: isOnBattery,
             batteryPercent: parseBatteryPercent(battery.output),
             canTurnOffWithoutPassword: parseCanSwitchWithoutPassword(sudoList, to: false),
-            canTurnOnWithoutPassword: parseCanSwitchWithoutPassword(sudoList, to: true),
-            chargeLimit: readChargeLimit()
+            canTurnOnWithoutPassword: parseCanSwitchWithoutPassword(sudoList, to: true)
         ))
     }
 
@@ -114,33 +88,6 @@ enum PowerControl {
         if text.contains(batteryPowerMarker) { return true }
         if text.contains(acPowerMarker) { return false }
         return nil
-    }
-
-    /// `pmset -g battlimit` から、今かかっている充電上限を読む。この引数は man に載っていないので、
-    /// 出力の形が想定と違うときは推測せずにエラーとして返す。
-    static func readChargeLimit() -> ChargeLimit {
-        let result = Shell.run(pmsetPath, ["-g", "battlimit"])
-        guard result.status == 0 else {
-            return .unavailable("pmset が終了コード \(result.status) で失敗")
-        }
-        return parseChargeLimit(result.output)
-    }
-
-    static func parseChargeLimit(_ text: String) -> ChargeLimit {
-        if text.contains(noChargeLimitMessage) { return .notSet }
-        guard text.contains(chargeLimitHeader) else {
-            return .unavailable("pmset の出力が想定と違う")
-        }
-        let rawValues = allMatches(in: text, pattern: chargeLimitKey + #"\s*=\s*([^;\s]+)"#)
-        guard !rawValues.isEmpty else {
-            return text.contains(chargeLimitKey) ? .unavailable("上限の値を読み取れない") : .notSet
-        }
-        let values = rawValues.compactMap { Int($0) }.filter { validChargeLimits.contains($0) }
-        guard values.count == rawValues.count, let lowest = values.min() else {
-            return .unavailable("上限の値が想定の範囲にない")
-        }
-        // 複数の項目があるときは、実際に効く低い方を採る。
-        return .percent(lowest)
     }
 
     /// `sudo -n -l` の一覧に、ON または OFF に切り替えるコマンドをパスワードなしで許可する行が
@@ -192,13 +139,6 @@ enum PowerControl {
             return .cancelled
         }
         return .failed(prompt.output.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    private static func allMatches(in text: String, pattern: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-            Range(match.range(at: 1), in: text).map { String(text[$0]) }
-        }
     }
 
     private static func firstMatch(in text: String, pattern: String) -> String? {

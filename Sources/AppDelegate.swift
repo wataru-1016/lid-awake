@@ -355,9 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(unplugItem)
         menu.addItem(.separator())
 
-        menu.addItem(headerItem("バッテリー"))
-        let limitText = state.status?.chargeLimit.text ?? "確認中…"
-        menu.addItem(actionItem("今かかっている充電上限: \(limitText) — バッテリー設定を開く", #selector(openBatterySettings)))
+        menu.addItem(headerItem("バッテリー保護のため、充電上限 80% を推奨"))
+        menu.addItem(actionItem("バッテリー設定を開く", #selector(openBatterySettings)))
         menu.addItem(.separator())
 
         menu.addItem(loginMenuItem())
