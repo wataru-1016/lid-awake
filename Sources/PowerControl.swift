@@ -35,7 +35,7 @@ struct PowerStatus: Sendable {
     let isSleepDisabled: Bool
     let isOnBattery: Bool
     let batteryPercent: Int?
-    /// パスワードなしの sudo で切り替えられるか。自動 OFF はこれが true のときだけ働く。
+    /// パスワードなしの sudo で OFF に戻せるか。自動 OFF はこれが true のときだけ働く。
     let canSwitchWithoutPassword: Bool
 }
 
@@ -60,10 +60,23 @@ enum PowerControl {
             isSleepDisabled: parseSleepDisabled(settings),
             isOnBattery: battery.contains("'Battery Power'"),
             batteryPercent: parseBatteryPercent(battery),
-            canSwitchWithoutPassword: Shell.run(
-                sudoPath, ["-n", "-l", pmsetPath, "-a", "disablesleep", "0"]
-            ).status == 0
+            canSwitchWithoutPassword: parseCanTurnOffWithoutPassword(
+                Shell.run(sudoPath, ["-n", "-l"]).output
+            )
         )
+    }
+
+    /// `sudo -n -l` の一覧に、OFF に戻すコマンドをパスワードなしで許可する行があるかを調べる。
+    /// `sudo -n -l <コマンド>` の終了コードは、パスワードが要る許可でも 0 になるので使わない。
+    static func parseCanTurnOffWithoutPassword(_ text: String) -> Bool {
+        let turnOffCommand = "\(pmsetPath) -a disablesleep 0"
+        return text.split(separator: "\n").contains { line in
+            guard let marker = line.range(of: "NOPASSWD:") else { return false }
+            let commands = line[marker.upperBound...]
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            return commands.contains(turnOffCommand) || commands.contains("ALL")
+        }
     }
 
     /// `SleepDisabled 1` の行があれば ON。行が無いときは OFF として扱う。

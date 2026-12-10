@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let timerChoicesInHours = [1, 2, 4, 8]
     private static let autoOffOnUnplugKey = "autoOffOnUnplug"
     private static let timerHoursKey = "timerHours"
+    private static let autoOnWhenPluggedKey = "autoOnWhenPlugged"
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
@@ -26,6 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isAutoOffOnUnplugEnabled: Bool {
         get { UserDefaults.standard.object(forKey: Self.autoOffOnUnplugKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: Self.autoOffOnUnplugKey) }
+    }
+
+    private var isAutoOnWhenPluggedEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.autoOnWhenPluggedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.autoOnWhenPluggedKey) }
     }
 
     /// 0 は「タイマーなし」。
@@ -96,10 +102,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             deadline = Date().addingTimeInterval(TimeInterval(timerHours) * Self.secondsPerHour)
         }
         render()
-        guard let reason = autoOffReason(previous: previous, latest: latest) else { return }
-        Task { @MainActor in
-            await switchSleepDisabled(to: false, allowPrompt: false, reason: reason)
+        if let reason = autoOffReason(previous: previous, latest: latest) {
+            switchAutomatically(to: false, reason: reason)
+        } else if let reason = autoOnReason(previous: previous, latest: latest) {
+            switchAutomatically(to: true, reason: reason)
         }
+    }
+
+    private func switchAutomatically(to isDisabled: Bool, reason: String) {
+        Task { @MainActor in
+            await switchSleepDisabled(to: isDisabled, allowPrompt: false, reason: reason)
+        }
+    }
+
+    /// 自動で ON にする理由。しなくてよいときは nil。
+    /// つないだ瞬間と起動時だけ反応するので、つないだまま手動で OFF にした場合は OFF のまま残る。
+    private func autoOnReason(previous: PowerStatus?, latest: PowerStatus) -> String? {
+        guard isAutoOnWhenPluggedEnabled, !latest.isSleepDisabled, !latest.isOnBattery, !isBusy else {
+            return nil
+        }
+        guard let previous else { return "電源アダプタにつながっているため" }
+        return previous.isOnBattery ? "電源アダプタがつながれたため" : nil
     }
 
     /// 自動で OFF に戻す理由。戻さなくてよいときは nil。
@@ -135,19 +158,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isAutomatic = reason != nil
         switch outcome {
         case .succeeded where latest.isSleepDisabled == isDisabled:
-            message = reason.map { "\($0)、OFF に戻しました" }
+            message = reason.map { "\($0)、\(isDisabled ? "ON にしました" : "OFF に戻しました")" }
             hasAutoOffFailed = false
             deadline = isDisabled && timerHours > 0
                 ? Date().addingTimeInterval(TimeInterval(timerHours) * Self.secondsPerHour)
                 : nil
         case .succeeded:
             message = "コマンドは通りましたが、設定が変わっていません"
-            hasAutoOffFailed = isAutomatic
+            hasAutoOffFailed = isAutomatic && !isDisabled
         case .cancelled:
             message = "キャンセルされました"
         case .failed(let detail):
-            message = reason.map { "\($0) OFF に戻そうとして失敗: \(detail)" } ?? "失敗: \(detail)"
-            hasAutoOffFailed = isAutomatic
+            message = reason.map { "\($0) \(isDisabled ? "ON" : "OFF") に切り替えようとして失敗: \(detail)" }
+                ?? "失敗: \(detail)"
+            hasAutoOffFailed = isAutomatic && !isDisabled
         }
         render()
     }
@@ -173,6 +197,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAutoOffOnUnplug() {
         isAutoOffOnUnplugEnabled.toggle()
         render()
+    }
+
+    @objc private func toggleAutoOnWhenPlugged() {
+        isAutoOnWhenPluggedEnabled.toggle()
+        render()
+        // 有効にした時点で既につながっていれば、その場で ON にする。
+        if isAutoOnWhenPluggedEnabled, let status, !status.isSleepDisabled, !status.isOnBattery {
+            switchAutomatically(to: true, reason: "電源アダプタにつながっているため")
+        }
     }
 
     @objc private func quit() {
@@ -207,6 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let timerItem = NSMenuItem(title: "時間が経ったら OFF に戻す", action: nil, keyEquivalent: "")
         timerItem.submenu = timerMenu()
         menu.addItem(timerItem)
+
+        let plugItem = actionItem("電源アダプタをつないだら自動で ON にする", #selector(toggleAutoOnWhenPlugged))
+        plugItem.state = isAutoOnWhenPluggedEnabled ? .on : .off
+        menu.addItem(plugItem)
 
         let unplugItem = actionItem("電源アダプタを抜いたら OFF に戻す", #selector(toggleAutoOffOnUnplug))
         unplugItem.state = isAutoOffOnUnplugEnabled ? .on : .off
