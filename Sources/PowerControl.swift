@@ -37,6 +37,25 @@ struct PowerStatus: Sendable {
     let batteryPercent: Int?
     /// パスワードなしの sudo で OFF に戻せるか。自動 OFF はこれが true のときだけ働く。
     let canSwitchWithoutPassword: Bool
+    let chargeLimit: ChargeLimit
+}
+
+/// macOS が今バッテリーにかけている充電上限を読んだ結果。
+/// システム設定のスライダーで選んだ値ではない。最適化などで一時的にかかる上限もここに出る。
+enum ChargeLimit: Sendable, Equatable {
+    case percent(Int)
+    /// 読み取りはできたが、かかっている上限が 1 つも無い。
+    case notSet
+    /// 読み取れなかった。理由を利用者に見せる。
+    case unavailable(String)
+
+    var text: String {
+        switch self {
+        case .percent(let value): return "\(value)%"
+        case .notSet: return "なし"
+        case .unavailable(let reason): return "取得エラー (\(reason))"
+        }
+    }
 }
 
 enum ToggleOutcome: Sendable {
@@ -51,6 +70,9 @@ enum PowerControl {
     private static let osascriptPath = "/usr/bin/osascript"
     /// osascript で認証ダイアログをキャンセルしたときのエラー番号。
     private static let userCancelledCode = "-128"
+    private static let chargeLimitHeader = "Battery level limits"
+    private static let chargeLimitKey = "chargeSocLimitSoc"
+    private static let validChargeLimits = 1...100
 
     /// macOS の設定そのものを読む。アプリ側では状態を持たない。
     static func readStatus() -> PowerStatus {
@@ -62,8 +84,35 @@ enum PowerControl {
             batteryPercent: parseBatteryPercent(battery),
             canSwitchWithoutPassword: parseCanTurnOffWithoutPassword(
                 Shell.run(sudoPath, ["-n", "-l"]).output
-            )
+            ),
+            chargeLimit: readChargeLimit()
         )
+    }
+
+    /// `pmset -g battlimit` から、今かかっている充電上限を読む。この引数は man に載っていないので、
+    /// 出力の形が想定と違うときは推測せずにエラーとして返す。
+    static func readChargeLimit() -> ChargeLimit {
+        let result = Shell.run(pmsetPath, ["-g", "battlimit"])
+        guard result.status == 0 else {
+            return .unavailable("pmset が終了コード \(result.status) で失敗")
+        }
+        return parseChargeLimit(result.output)
+    }
+
+    static func parseChargeLimit(_ text: String) -> ChargeLimit {
+        guard text.contains(chargeLimitHeader) else {
+            return .unavailable("pmset の出力が想定と違う")
+        }
+        let rawValues = allMatches(in: text, pattern: chargeLimitKey + #"\s*=\s*([^;\s]+)"#)
+        guard !rawValues.isEmpty else {
+            return text.contains(chargeLimitKey) ? .unavailable("上限の値を読み取れない") : .notSet
+        }
+        let values = rawValues.compactMap { Int($0) }.filter { validChargeLimits.contains($0) }
+        guard values.count == rawValues.count, let lowest = values.min() else {
+            return .unavailable("上限の値が想定の範囲にない")
+        }
+        // 複数の項目があるときは、実際に効く低い方を採る。
+        return .percent(lowest)
     }
 
     /// `sudo -n -l` の一覧に、OFF に戻すコマンドをパスワードなしで許可する行があるかを調べる。
@@ -112,6 +161,13 @@ enum PowerControl {
             return .cancelled
         }
         return .failed(prompt.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func allMatches(in text: String, pattern: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            Range(match.range(at: 1), in: text).map { String(text[$0]) }
+        }
     }
 
     private static func firstMatch(in text: String, pattern: String) -> String? {

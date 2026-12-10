@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -6,7 +7,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let lowBatteryPercent = 20
     private static let secondsPerHour: TimeInterval = 3600
     private static let timerChoicesInHours = [1, 2, 4, 8]
-    private static let autoOffOnUnplugKey = "autoOffOnUnplug"
+    /// 以前の版の設定 (有効か無効かだけ)。新しい設定が無いときの初期値に使う。
+    private static let legacyAutoOffOnUnplugKey = "autoOffOnUnplug"
+    private static let unplugOffMinutesKey = "unplugOffMinutes"
+    private static let unplugOffNever = -1
+    private static let unplugOffChoicesInMinutes = [0, 5, 15, 30, 60]
+    private static let secondsPerMinute: TimeInterval = 60
+    private static let batterySettingsURL = "x-apple.systempreferences:com.apple.Battery-Settings.extension"
     private static let timerHoursKey = "timerHours"
     private static let autoOnWhenPluggedKey = "autoOnWhenPlugged"
 
@@ -20,13 +27,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hasAutoOffFailed = false
     private var message: String?
     private var deadline: Date?
+    /// 電源アダプタを抜いたあと、OFF に戻す時刻。抜かれていないときは nil。
+    private var unplugDeadline: Date?
+    /// 今の ON が手動によるものか。タイマーは手動で ON にしたときだけ働く。
+    private var isOnManually = false
     private var pollTimer: Timer?
 
     private var isOn: Bool { status?.isSleepDisabled ?? false }
 
-    private var isAutoOffOnUnplugEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: Self.autoOffOnUnplugKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: Self.autoOffOnUnplugKey) }
+    /// 電源アダプタを抜いてから OFF に戻すまでの分数。0 はすぐ、unplugOffNever は戻さない。
+    private var unplugOffMinutes: Int {
+        get {
+            if let minutes = UserDefaults.standard.object(forKey: Self.unplugOffMinutesKey) as? Int {
+                return minutes
+            }
+            let wasEnabled = UserDefaults.standard.object(forKey: Self.legacyAutoOffOnUnplugKey) as? Bool ?? true
+            return wasEnabled ? 0 : Self.unplugOffNever
+        }
+        set { UserDefaults.standard.set(newValue, forKey: Self.unplugOffMinutesKey) }
     }
 
     private var isAutoOnWhenPluggedEnabled: Bool {
@@ -97,16 +115,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !latest.isSleepDisabled {
             deadline = nil
             hasAutoOffFailed = false
-        } else if previous == nil, timerHours > 0 {
-            // 起動した時点で既に ON だった場合は、起動時からタイマーを数える。
-            deadline = Date().addingTimeInterval(TimeInterval(timerHours) * Self.secondsPerHour)
+        } else if previous == nil {
+            // 起動した時点で既に ON だった場合、誰が ON にしたかは分からない。
+            // 自動 ON が有効で電源につながっているときだけ自動とみなし、それ以外は手動として数える。
+            isOnManually = !(isAutoOnWhenPluggedEnabled && !latest.isOnBattery)
+            deadline = newDeadline()
         }
+        updateUnplugDeadline(previous: previous, latest: latest)
         render()
         if let reason = autoOffReason(previous: previous, latest: latest) {
             switchAutomatically(to: false, reason: reason)
         } else if let reason = autoOnReason(previous: previous, latest: latest) {
             switchAutomatically(to: true, reason: reason)
         }
+    }
+
+    /// ON にした時点で既にバッテリー駆動だった場合は数えない。抜いた瞬間から数え始める。
+    private func updateUnplugDeadline(previous: PowerStatus?, latest: PowerStatus) {
+        guard latest.isSleepDisabled, latest.isOnBattery else {
+            unplugDeadline = nil
+            return
+        }
+        if previous?.isOnBattery == false {
+            unplugDeadline = newUnplugDeadline()
+        }
+    }
+
+    private func newUnplugDeadline() -> Date? {
+        guard unplugOffMinutes != Self.unplugOffNever else { return nil }
+        return Date().addingTimeInterval(TimeInterval(unplugOffMinutes) * Self.secondsPerMinute)
     }
 
     private func switchAutomatically(to isDisabled: Bool, reason: String) {
@@ -131,9 +168,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let deadline, Date() >= deadline {
             return "タイマーの時間が過ぎたため"
         }
-        // ON にした時点で既にバッテリー駆動だった場合は戻さない。抜いた瞬間だけ反応する。
-        if isAutoOffOnUnplugEnabled, previous?.isOnBattery == false, latest.isOnBattery {
-            return "電源アダプタが抜かれたため"
+        if let unplugDeadline, Date() >= unplugDeadline {
+            return unplugOffMinutes == 0 ? "電源アダプタが抜かれたため" : "電源アダプタを抜いてから時間が経ったため"
         }
         if latest.isOnBattery, let percent = latest.batteryPercent, percent < Self.lowBatteryPercent {
             return "バッテリーが \(Self.lowBatteryPercent)% を下回ったため"
@@ -160,9 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .succeeded where latest.isSleepDisabled == isDisabled:
             message = reason.map { "\($0)、\(isDisabled ? "ON にしました" : "OFF に戻しました")" }
             hasAutoOffFailed = false
-            deadline = isDisabled && timerHours > 0
-                ? Date().addingTimeInterval(TimeInterval(timerHours) * Self.secondsPerHour)
-                : nil
+            isOnManually = isDisabled && !isAutomatic
+            deadline = newDeadline()
         case .succeeded:
             message = "コマンドは通りましたが、設定が変わっていません"
             hasAutoOffFailed = isAutomatic && !isDisabled
@@ -186,16 +221,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func chooseTimer(_ sender: NSMenuItem) {
         timerHours = sender.tag
         if isOn {
-            deadline = sender.tag > 0
-                ? Date().addingTimeInterval(TimeInterval(sender.tag) * Self.secondsPerHour)
-                : nil
+            deadline = newDeadline()
             hasAutoOffFailed = false
         }
         render()
     }
 
-    @objc private func toggleAutoOffOnUnplug() {
-        isAutoOffOnUnplugEnabled.toggle()
+    /// 手動で ON にしていて、タイマーが選ばれているときだけ期限を返す。
+    private func newDeadline() -> Date? {
+        guard isOnManually, timerHours > 0 else { return nil }
+        return Date().addingTimeInterval(TimeInterval(timerHours) * Self.secondsPerHour)
+    }
+
+    /// 充電上限の設定は外から変えられないので、変更はシステム設定の画面で行ってもらう。
+    @objc private func openBatterySettings() {
+        let isOpened = URL(string: Self.batterySettingsURL).map { NSWorkspace.shared.open($0) } ?? false
+        message = isOpened ? nil : "バッテリー設定を開けませんでした"
+        render()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        message = LoginItem.setEnabled(!LoginItem.isEnabled)
+        render()
+    }
+
+    @objc private func chooseUnplugOff(_ sender: NSMenuItem) {
+        unplugOffMinutes = sender.tag
+        // 抜いたあとの待ち時間の途中で選び直したら、その時点から数え直す。
+        if unplugDeadline != nil {
+            unplugDeadline = newUnplugDeadline()
+            hasAutoOffFailed = false
+        }
         render()
     }
 
@@ -225,6 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let deadline {
             menu.addItem(infoItem("自動 OFF まで: \(remainingText(until: deadline))"))
         }
+        if let unplugDeadline {
+            menu.addItem(infoItem("電源を抜いたための OFF まで: \(remainingText(until: unplugDeadline))"))
+        }
         if status?.canSwitchWithoutPassword == false {
             menu.addItem(infoItem("自動 OFF は使えません (パスワードなしの設定が未導入)"))
         }
@@ -233,21 +292,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
+        menu.addItem(headerItem("手動"))
         let toggleItem = actionItem(isBusy ? "切り替え中…" : (isOn ? "OFF にする" : "ON にする"), #selector(toggle))
         toggleItem.isEnabled = !isBusy
         menu.addItem(toggleItem)
 
-        let timerItem = NSMenuItem(title: "時間が経ったら OFF に戻す", action: nil, keyEquivalent: "")
+        let timerItem = NSMenuItem(title: "手動で ON にしたら、時間が経つと OFF に戻す", action: nil, keyEquivalent: "")
         timerItem.submenu = timerMenu()
         menu.addItem(timerItem)
+        menu.addItem(.separator())
+
+        menu.addItem(headerItem("自動"))
 
         let plugItem = actionItem("電源アダプタをつないだら自動で ON にする", #selector(toggleAutoOnWhenPlugged))
         plugItem.state = isAutoOnWhenPluggedEnabled ? .on : .off
         menu.addItem(plugItem)
 
-        let unplugItem = actionItem("電源アダプタを抜いたら OFF に戻す", #selector(toggleAutoOffOnUnplug))
-        unplugItem.state = isAutoOffOnUnplugEnabled ? .on : .off
+        let unplugItem = NSMenuItem(title: "電源アダプタを抜いたら OFF に戻す", action: nil, keyEquivalent: "")
+        unplugItem.submenu = unplugOffMenu()
         menu.addItem(unplugItem)
+        menu.addItem(.separator())
+
+        menu.addItem(headerItem("バッテリー"))
+        let limitText = status?.chargeLimit.text ?? "確認中…"
+        menu.addItem(actionItem("今かかっている充電上限: \(limitText) — バッテリー設定を開く", #selector(openBatterySettings)))
+        menu.addItem(.separator())
+
+        let loginItem = actionItem("ログイン時に自動で起動する", #selector(toggleLaunchAtLogin))
+        loginItem.state = LoginItem.isEnabled ? .on : .off
+        menu.addItem(loginItem)
 
         menu.addItem(.separator())
         menu.addItem(actionItem(isOn ? "OFF に戻して終了" : "終了", #selector(quit)))
@@ -263,6 +336,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = image
         statusItem.button?.title = image == nil ? (isOn ? "ON" : "OFF") : ""
         statusItem.button?.toolTip = label
+    }
+
+    private func unplugOffMenu() -> NSMenu {
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for minutes in [Self.unplugOffNever] + Self.unplugOffChoicesInMinutes {
+            let item = actionItem(Self.unplugOffTitle(minutes: minutes), #selector(chooseUnplugOff(_:)))
+            item.tag = minutes
+            item.state = unplugOffMinutes == minutes ? .on : .off
+            submenu.addItem(item)
+        }
+        return submenu
+    }
+
+    private static func unplugOffTitle(minutes: Int) -> String {
+        switch minutes {
+        case unplugOffNever: return "戻さない"
+        case 0: return "すぐに"
+        case let value where value % 60 == 0: return "\(value / 60) 時間後"
+        default: return "\(minutes) 分後"
+        }
     }
 
     private func timerMenu() -> NSMenu {
@@ -286,6 +380,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func remainingText(until deadline: Date) -> String {
         let minutes = max(0, Int(deadline.timeIntervalSinceNow / 60))
         return minutes >= 60 ? "\(minutes / 60) 時間 \(minutes % 60) 分" : "\(minutes) 分"
+    }
+
+    /// グループ名の行。macOS 14 より前には専用の見た目が無いので、押せない行で代える。
+    private func headerItem(_ title: String) -> NSMenuItem {
+        if #available(macOS 14.0, *) {
+            return NSMenuItem.sectionHeader(title: title)
+        }
+        return infoItem(title)
     }
 
     private func infoItem(_ title: String) -> NSMenuItem {
