@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="a-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B1F4B"/>
+      <stop offset="1" stop-color="#3A2A6E"/>
+    </linearGradient>
+    <linearGradient id="a-cup" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF6E5"/>
+      <stop offset="1" stop-color="#F2D9B0"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#a-bg)"/>
+  <path d="M770 250a92 92 0 1 0 62 150a74 74 0 0 1-62-150z" fill="#FFD66B"/>
+  <circle cx="230" cy="300" r="12" fill="#FFFFFF" opacity="0.85"/>
+  <circle cx="300" cy="210" r="8" fill="#FFFFFF" opacity="0.7"/>
+  <circle cx="640" cy="200" r="9" fill="#FFFFFF" opacity="0.7"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" opacity="0.9">
+    <path d="M400 450c-40-50 40-80 0-140"/>
+    <path d="M512 450c-40-50 40-80 0-140"/>
+  </g>
+  <path d="M660 560h40a80 80 0 0 1 0 160h-50" fill="none" stroke="url(#a-cup)" stroke-width="44" stroke-linecap="round"/>
+  <path d="M270 500h400v130a180 180 0 0 1-180 180h-40a180 180 0 0 1-180-180z" fill="url(#a-cup)"/>
+  <rect x="270" y="500" width="400" height="46" rx="14" fill="#6B3F1D"/>
+</svg>

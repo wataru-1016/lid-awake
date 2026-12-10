@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" gradientUnits="userSpaceOnUse" x1="299" y1="107" x2="724" y2="939">
+      <stop stop-color="#FFE7A4"/>
+      <stop offset="0.54" stop-color="#FFC56F"/>
+      <stop offset="1" stop-color="#EF8F55"/>
+    </linearGradient>
+    <radialGradient id="light" gradientUnits="userSpaceOnUse" cx="302" cy="228" r="560">
+      <stop stop-color="#FFF4C8" stop-opacity="0.68"/>
+      <stop offset="1" stop-color="#FFF4C8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="eye" gradientUnits="userSpaceOnUse" x1="512" y1="312" x2="512" y2="712">
+      <stop stop-color="#64352D"/>
+      <stop offset="1" stop-color="#321F29"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#background)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#light)"/>
+  <path fill="url(#eye)" fill-rule="evenodd"
+        d="M 227 492
+           C 301 383 400 316 512 316
+           C 624 316 723 383 797 492
+           Q 812 512 797 532
+           C 723 641 624 708 512 708
+           C 400 708 301 641 227 532
+           Q 212 512 227 492 Z
+           M 312 512
+           C 369 438 437 396 512 396
+           C 587 396 655 438 712 512
+           C 655 586 587 628 512 628
+           C 437 628 369 586 312 512 Z
+           M 576 512
+           A 64 64 0 1 0 448 512
+           A 64 64 0 1 0 576 512 Z"/>
+</svg>

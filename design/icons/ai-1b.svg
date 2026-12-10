@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="r-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0F1030"/>
+      <stop offset="0.6" stop-color="#2A2168"/>
+      <stop offset="1" stop-color="#4A3596"/>
+    </linearGradient>
+    <radialGradient id="r-halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7CC8FF" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#7CC8FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="r-beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9AD8FF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#9AD8FF" stop-opacity="0.38"/>
+    </linearGradient>
+    <linearGradient id="r-lid" gradientUnits="userSpaceOnUse" x1="0" y1="618" x2="0" y2="784">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9D0DE"/>
+    </linearGradient>
+    <linearGradient id="r-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9AA5BC"/>
+      <stop offset="1" stop-color="#6B7590"/>
+    </linearGradient>
+    <linearGradient id="r-spark" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#7CC8FF"/>
+    </linearGradient>
+    <linearGradient id="r-ring" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7CC8FF"/>
+      <stop offset="1" stop-color="#C9A7FF"/>
+    </linearGradient>
+    <clipPath id="r-clip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#r-bg)"/>
+  <g clip-path="url(#r-clip)">
+    <circle cx="512" cy="400" r="300" fill="url(#r-halo)"/>
+    <circle cx="250" cy="250" r="9" fill="#FFFFFF" opacity="0.7"/>
+    <circle cx="790" cy="300" r="7" fill="#FFFFFF" opacity="0.55"/>
+    <circle cx="330" cy="560" r="6" fill="#FFFFFF" opacity="0.45"/>
+    <ellipse cx="512" cy="826" rx="350" ry="26" fill="#0A0A24" opacity="0.45"/>
+    <path d="M286 640h452l88 122H198z" fill="url(#r-edge)" stroke="url(#r-edge)" stroke-width="44" stroke-linejoin="round" transform="translate(0 26)"/>
+    <path d="M286 640h452l88 122H198z" fill="url(#r-lid)" stroke="url(#r-lid)" stroke-width="44" stroke-linejoin="round"/>
+    <rect x="452" y="786" width="120" height="14" rx="7" fill="#59627A"/>
+    <path d="M430 400L594 400L680 720L344 720Z" fill="url(#r-beam)"/>
+    <ellipse cx="512" cy="712" rx="170" ry="34" fill="#9AD8FF" opacity="0.45"/>
+  </g>
+  <g transform="rotate(-18 512 400)" fill="none" stroke="url(#r-ring)" stroke-width="26" stroke-linecap="round">
+    <path d="M262 400A250 92 0 0 1 762 400" opacity="0.55"/>
+  </g>
+  <path d="M512 214C534 338 574 378 698 400C574 422 534 462 512 586C490 462 450 422 326 400C450 378 490 338 512 214Z" fill="url(#r-spark)"/>
+  <path d="M512 322C520 372 540 392 590 400C540 408 520 428 512 478C504 428 484 408 434 400C484 392 504 372 512 322Z" fill="#FFFFFF" opacity="0.85"/>
+  <g transform="rotate(-18 512 400)">
+    <path d="M262 400A250 92 0 0 0 762 400" fill="none" stroke="url(#r-ring)" stroke-width="26" stroke-linecap="round"/>
+    <circle cx="672" cy="471" r="40" fill="#FFD66B"/>
+    <circle cx="660" cy="459" r="14" fill="#FFF3CC"/>
+  </g>
+</svg>

@@ -17,7 +17,7 @@ func expect<T: Equatable>(_ name: String, _ actual: T, _ expected: T) {
 func status(on isSleepDisabled: Bool, battery isOnBattery: Bool, percent: Int = 80) -> PowerStatus {
     PowerStatus(
         isSleepDisabled: isSleepDisabled, isOnBattery: isOnBattery, batteryPercent: percent,
-        canSwitchWithoutPassword: true, chargeLimit: .notSet
+        canTurnOffWithoutPassword: true, canTurnOnWithoutPassword: true, chargeLimit: .notSet
     )
 }
 
@@ -59,6 +59,37 @@ expect("電源: Battery Power → バッテリー",
 expect("電源: AC Power → 電源アダプタ", PowerControl.parseIsOnBattery("Now drawing from 'AC Power'\n"), false)
 expect("電源: 空の出力 → 不明", PowerControl.parseIsOnBattery(""), nil)
 expect("電源: 別の出力 → 不明", PowerControl.parseIsOnBattery("Usage: pmset <options>\n"), nil)
+
+// MARK: - パスワードなしの許可の判定
+
+do {
+    let both = "    (root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n"
+    let offOnly = "    (root) NOPASSWD: /usr/bin/pmset -a disablesleep 0\n"
+    let onOnly = "    (root) NOPASSWD: /usr/bin/pmset -a disablesleep 1\n"
+    let other = "    (ALL) ALL\n    (root) NOPASSWD: /usr/bin/true\n"
+    expect("許可: 両方あり → OFF 可", PowerControl.parseCanSwitchWithoutPassword(both, to: false), true)
+    expect("許可: 両方あり → ON 可", PowerControl.parseCanSwitchWithoutPassword(both, to: true), true)
+    expect("許可: OFF だけ → OFF 可", PowerControl.parseCanSwitchWithoutPassword(offOnly, to: false), true)
+    expect("許可: OFF だけ → ON 不可", PowerControl.parseCanSwitchWithoutPassword(offOnly, to: true), false)
+    expect("許可: ON だけ → OFF 不可", PowerControl.parseCanSwitchWithoutPassword(onOnly, to: false), false)
+    expect("許可: ON だけ → ON 可", PowerControl.parseCanSwitchWithoutPassword(onOnly, to: true), true)
+    expect("許可: 別のコマンドだけ → ON 不可", PowerControl.parseCanSwitchWithoutPassword(other, to: true), false)
+    expect("許可: 全コマンド許可 → ON 可",
+           PowerControl.parseCanSwitchWithoutPassword("    (ALL) NOPASSWD: ALL\n", to: true), true)
+    expect("許可: 空の出力 → OFF 不可", PowerControl.parseCanSwitchWithoutPassword("", to: false), false)
+}
+
+// MARK: - 充電上限の読み取り
+
+do {
+    let limited = "Battery level limits:\n(\n        {\n        chargeSocLimitSoc = 80;\n    }\n)\n"
+    expect("充電上限: 80 → 80%", PowerControl.parseChargeLimit(limited), .percent(80))
+    expect("充電上限: 上限なしの文言 → なし",
+           PowerControl.parseChargeLimit("No battery level limits set\n"), .notSet)
+    expect("充電上限: 見出しだけ → なし", PowerControl.parseChargeLimit("Battery level limits:\n(\n)\n"), .notSet)
+    expect("充電上限: 空の出力 → 取得エラー",
+           PowerControl.parseChargeLimit(""), .unavailable("pmset の出力が想定と違う"))
+}
 
 // MARK: - これまでの動きが変わっていないこと
 
@@ -265,6 +296,23 @@ do {
         state: known(status(on: false, battery: false)), settings: settings(timer: 1), now: t0)
     expect("結果を読めなかったときは、状態を変えない", noReadback.state, known(status(on: false, battery: false)))
 }
+
+// MARK: - 通知を出す場面
+
+expect("通知: 手動の切り替えでは出さない",
+       AutoRules.shouldNotify(target: true, isAutomatic: false, didSucceed: true, wasRetryingAutoOff: false), false)
+expect("通知: 自動 ON の成功で出す",
+       AutoRules.shouldNotify(target: true, isAutomatic: true, didSucceed: true, wasRetryingAutoOff: false), true)
+expect("通知: 自動 OFF の成功で出す",
+       AutoRules.shouldNotify(target: false, isAutomatic: true, didSucceed: true, wasRetryingAutoOff: false), true)
+expect("通知: 自動 ON の失敗で出す",
+       AutoRules.shouldNotify(target: true, isAutomatic: true, didSucceed: false, wasRetryingAutoOff: false), true)
+expect("通知: 自動 OFF の最初の失敗で出す",
+       AutoRules.shouldNotify(target: false, isAutomatic: true, didSucceed: false, wasRetryingAutoOff: false), true)
+expect("通知: 自動 OFF の試し直しの失敗では繰り返さない",
+       AutoRules.shouldNotify(target: false, isAutomatic: true, didSucceed: false, wasRetryingAutoOff: true), false)
+expect("通知: 試し直しで成功したら出す",
+       AutoRules.shouldNotify(target: false, isAutomatic: true, didSucceed: true, wasRetryingAutoOff: true), true)
 
 print(failureCount == 0 ? "\nすべて通りました" : "\n\(failureCount) 件が失敗しました")
 exit(failureCount == 0 ? 0 : 1)

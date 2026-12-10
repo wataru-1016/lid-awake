@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
+        Notifier.requestAuthorization()
         apply(PowerControl.readStatus())
         let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -204,12 +205,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var didCommandSucceed = false
         if case .succeeded = outcome { didCommandSucceed = true }
 
+        let wasRetryingAutoOff = state.autoOffRetryAfter != nil
         let result = AutoRules.switchFinished(
             target: isDisabled, isAutomatic: reason != nil, didCommandSucceed: didCommandSucceed,
             readback: readback, state: state, settings: settings, now: Date()
         )
         state = result.state
         message = Self.resultMessage(target: isDisabled, reason: reason, outcome: outcome, readback: readback)
+        let shouldNotify = AutoRules.shouldNotify(
+            target: isDisabled, isAutomatic: reason != nil,
+            didSucceed: didCommandSucceed && readback?.isSleepDisabled == isDisabled,
+            wasRetryingAutoOff: wasRetryingAutoOff
+        )
+        if shouldNotify, let message {
+            Notifier.post(message)
+        }
         render()
         perform(result.action)
     }
@@ -256,7 +266,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleLaunchAtLogin() {
-        message = LoginItem.setEnabled(!LoginItem.isEnabled)
+        switch LoginItem.state {
+        case .requiresApproval:
+            LoginItem.openSettings()
+        case .enabled:
+            message = LoginItem.setEnabled(false)
+        case .disabled:
+            message = LoginItem.setEnabled(true)
+        }
         render()
     }
 
@@ -305,8 +322,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let retryMinutes = Int(AutoRules.autoOffRetryInterval / 60)
             menu.addItem(infoItem("自動 OFF に失敗しました。\(retryMinutes) 分おきに試し直します"))
         }
-        if state.status?.canSwitchWithoutPassword == false {
+        if state.status?.canTurnOffWithoutPassword == false {
             menu.addItem(infoItem("自動 OFF は使えません (パスワードなしの設定が未導入)"))
+        }
+        if isAutoOnWhenPluggedEnabled, state.status?.canTurnOnWithoutPassword == false {
+            menu.addItem(infoItem("自動 ON は使えません (ON にするパスワードなしの設定が未導入)"))
         }
         if let message {
             menu.addItem(infoItem(message))
@@ -340,13 +360,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(actionItem("今かかっている充電上限: \(limitText) — バッテリー設定を開く", #selector(openBatterySettings)))
         menu.addItem(.separator())
 
-        let loginItem = actionItem("ログイン時に自動で起動する", #selector(toggleLaunchAtLogin))
-        loginItem.state = LoginItem.isEnabled ? .on : .off
-        menu.addItem(loginItem)
+        menu.addItem(loginMenuItem())
 
         menu.addItem(.separator())
         // 状態が不明のときも、終了時には OFF を送る。
         menu.addItem(actionItem(isOn || !isStateKnown ? "OFF に戻して終了" : "終了", #selector(quit)))
+    }
+
+    private func loginMenuItem() -> NSMenuItem {
+        let title = "ログイン時に自動で起動する"
+        switch LoginItem.state {
+        case .enabled:
+            let item = actionItem(title, #selector(toggleLaunchAtLogin))
+            item.state = .on
+            return item
+        case .requiresApproval:
+            // 許可待ちのあいだは、選ぶとシステム設定の「ログイン項目」を開く。
+            let item = actionItem("\(title) (システム設定での許可待ち)", #selector(toggleLaunchAtLogin))
+            item.state = .mixed
+            return item
+        case .disabled:
+            return actionItem(title, #selector(toggleLaunchAtLogin))
+        }
     }
 
     private func stateText() -> String {
@@ -362,6 +397,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let fallbackTitle: String
         if !isStateKnown {
             (label, symbol, fallbackTitle) = ("スリープ防止 状態不明", "questionmark.circle", "?")
+        } else if isOn, state.autoOffRetryAfter != nil {
+            (label, symbol, fallbackTitle) =
+                ("スリープ防止 ON (自動 OFF に失敗)", "exclamationmark.triangle.fill", "ON!")
         } else if isOn {
             (label, symbol, fallbackTitle) = ("スリープ防止 ON", "cup.and.saucer.fill", "ON")
         } else {

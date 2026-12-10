@@ -6,7 +6,8 @@ if CommandLine.arguments.contains("--status") {
     case .ok(let status):
         print("sleepDisabled=\(status.isSleepDisabled) onBattery=\(status.isOnBattery) "
             + "battery=\(status.batteryPercent.map(String.init) ?? "unknown") "
-            + "passwordless=\(status.canSwitchWithoutPassword) "
+            + "passwordlessOff=\(status.canTurnOffWithoutPassword) "
+            + "passwordlessOn=\(status.canTurnOnWithoutPassword) "
             + "chargeLimit=\(status.chargeLimit.text)")
     case .failed(let reason):
         print("failed=\(reason)")
@@ -17,7 +18,8 @@ if CommandLine.arguments.contains("--status") {
 // `--check-sudoers` は、標準入力の `sudo -l` の出力を判定して結果だけを表示する (動作確認用)。
 if CommandLine.arguments.contains("--check-sudoers") {
     let input = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    print(PowerControl.parseCanTurnOffWithoutPassword(input))
+    print("off=\(PowerControl.parseCanSwitchWithoutPassword(input, to: false)) "
+        + "on=\(PowerControl.parseCanSwitchWithoutPassword(input, to: true))")
     exit(0)
 }
 
@@ -27,7 +29,20 @@ if let index = CommandLine.arguments.firstIndex(of: "--login-item") {
     if argument == "on" || argument == "off", let failure = LoginItem.setEnabled(argument == "on") {
         print(failure)
     }
-    print("loginItem=\(LoginItem.isEnabled)")
+    print("loginItem=\(LoginItem.state)")
+    exit(0)
+}
+
+// `--notification-status` は、通知の許可の状態と、通知センターに残っている通知を表示する (動作確認用)。
+if CommandLine.arguments.contains("--notification-status") {
+    let done = DispatchSemaphore(value: 0)
+    Notifier.describeAuthorization { text in
+        Notifier.deliveredBodies { bodies in
+            print("notification=\(text) delivered=\(bodies)")
+            done.signal()
+        }
+    }
+    done.wait()
     exit(0)
 }
 

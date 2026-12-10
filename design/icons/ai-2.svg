@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g2-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF4E0"/>
+      <stop offset="1" stop-color="#FFD9B0"/>
+    </linearGradient>
+    <linearGradient id="g2-lid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A3F4D"/>
+      <stop offset="1" stop-color="#1E222B"/>
+    </linearGradient>
+    <linearGradient id="g2-spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF9A3D"/>
+      <stop offset="1" stop-color="#E5533D"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g2-bg)"/>
+  <path d="M512 190C534 316 572 354 698 376C572 398 534 436 512 562C490 436 452 398 326 376C452 354 490 316 512 190Z" fill="url(#g2-spark)"/>
+  <g fill="#E5533D">
+    <circle cx="400" cy="620" r="26" opacity="0.45"/>
+    <circle cx="512" cy="620" r="26" opacity="0.7"/>
+    <circle cx="624" cy="620" r="26"/>
+  </g>
+  <path d="M230 700h564a30 30 0 0 1 30 30a50 50 0 0 1-50 50H250a50 50 0 0 1-50-50a30 30 0 0 1 30-30z" fill="url(#g2-lid)"/>
+  <rect x="170" y="780" width="684" height="36" rx="18" fill="#6E7482"/>
+  <rect x="446" y="700" width="132" height="18" rx="9" fill="#6E7482"/>
+</svg>

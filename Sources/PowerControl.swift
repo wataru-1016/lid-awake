@@ -36,7 +36,9 @@ struct PowerStatus: Sendable, Equatable {
     let isOnBattery: Bool
     let batteryPercent: Int?
     /// パスワードなしの sudo で OFF に戻せるか。自動 OFF はこれが true のときだけ働く。
-    let canSwitchWithoutPassword: Bool
+    let canTurnOffWithoutPassword: Bool
+    /// パスワードなしの sudo で ON にできるか。自動 ON はこれが true のときだけ働く。
+    let canTurnOnWithoutPassword: Bool
     let chargeLimit: ChargeLimit
 }
 
@@ -77,6 +79,8 @@ enum PowerControl {
     /// osascript で認証ダイアログをキャンセルしたときのエラー番号。
     private static let userCancelledCode = "-128"
     private static let chargeLimitHeader = "Battery level limits"
+    /// 上限がかかっていないときに `pmset -g battlimit` が出す文言。
+    private static let noChargeLimitMessage = "No battery level limits set"
     private static let chargeLimitKey = "chargeSocLimitSoc"
     private static let validChargeLimits = 1...100
     /// `pmset -g` が正常に出力したときに必ず含まれる見出し。
@@ -94,13 +98,13 @@ enum PowerControl {
         guard battery.status == 0, let isOnBattery = parseIsOnBattery(battery.output) else {
             return .failed("電源の状態を読み取れません")
         }
+        let sudoList = Shell.run(sudoPath, ["-n", "-l"]).output
         return .ok(PowerStatus(
             isSleepDisabled: isSleepDisabled,
             isOnBattery: isOnBattery,
             batteryPercent: parseBatteryPercent(battery.output),
-            canSwitchWithoutPassword: parseCanTurnOffWithoutPassword(
-                Shell.run(sudoPath, ["-n", "-l"]).output
-            ),
+            canTurnOffWithoutPassword: parseCanSwitchWithoutPassword(sudoList, to: false),
+            canTurnOnWithoutPassword: parseCanSwitchWithoutPassword(sudoList, to: true),
             chargeLimit: readChargeLimit()
         ))
     }
@@ -123,6 +127,7 @@ enum PowerControl {
     }
 
     static func parseChargeLimit(_ text: String) -> ChargeLimit {
+        if text.contains(noChargeLimitMessage) { return .notSet }
         guard text.contains(chargeLimitHeader) else {
             return .unavailable("pmset の出力が想定と違う")
         }
@@ -138,16 +143,17 @@ enum PowerControl {
         return .percent(lowest)
     }
 
-    /// `sudo -n -l` の一覧に、OFF に戻すコマンドをパスワードなしで許可する行があるかを調べる。
-    /// `sudo -n -l <コマンド>` の終了コードは、パスワードが要る許可でも 0 になるので使わない。
-    static func parseCanTurnOffWithoutPassword(_ text: String) -> Bool {
-        let turnOffCommand = "\(pmsetPath) -a disablesleep 0"
+    /// `sudo -n -l` の一覧に、ON または OFF に切り替えるコマンドをパスワードなしで許可する行が
+    /// あるかを調べる。`sudo -n -l <コマンド>` の終了コードは、パスワードが要る許可でも 0 に
+    /// なるので使わない。
+    static func parseCanSwitchWithoutPassword(_ text: String, to isDisabled: Bool) -> Bool {
+        let command = "\(pmsetPath) -a disablesleep \(isDisabled ? "1" : "0")"
         return text.split(separator: "\n").contains { line in
             guard let marker = line.range(of: "NOPASSWD:") else { return false }
             let commands = line[marker.upperBound...]
                 .split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
-            return commands.contains(turnOffCommand) || commands.contains("ALL")
+            return commands.contains(command) || commands.contains("ALL")
         }
     }
 

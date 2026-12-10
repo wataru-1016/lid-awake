@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" gradientUnits="userSpaceOnUse" x1="185" y1="110" x2="862" y2="925">
+      <stop stop-color="#6358DD"/>
+      <stop offset="0.57" stop-color="#4139B2"/>
+      <stop offset="1" stop-color="#292371"/>
+    </linearGradient>
+    <radialGradient id="light" gradientUnits="userSpaceOnUse" cx="679" cy="255" r="521">
+      <stop stop-color="#AB85FF" stop-opacity="0.52"/>
+      <stop offset="1" stop-color="#AB85FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="loop" gradientUnits="userSpaceOnUse" x1="221" y1="594" x2="794" y2="427">
+      <stop stop-color="#91DAFF"/>
+      <stop offset="0.53" stop-color="#F3F5FF"/>
+      <stop offset="1" stop-color="#FFD2FC"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#background)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#light)"/>
+  <path d="M 512 512
+           C 462 445 416 389 355 389
+           C 287 389 236 440 236 512
+           C 236 584 287 635 355 635
+           C 416 635 462 579 512 512
+           C 562 445 608 389 669 389
+           C 737 389 788 440 788 512
+           C 788 584 737 635 669 635
+           C 608 635 562 579 512 512 Z"
+        fill="none" stroke="url(#loop)" stroke-width="88" stroke-linejoin="round"/>
+</svg>

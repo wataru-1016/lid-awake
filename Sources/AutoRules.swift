@@ -118,6 +118,16 @@ enum AutoRules {
         return (next, action)
     }
 
+    /// 自動の切り替えの結果を通知するか。成功は毎回知らせる。自動 OFF の失敗は、試し直しのたびに
+    /// 繰り返さないよう、最初の 1 回だけ知らせる。
+    static func shouldNotify(
+        target isDisabled: Bool, isAutomatic: Bool, didSucceed: Bool, wasRetryingAutoOff: Bool
+    ) -> Bool {
+        guard isAutomatic else { return false }
+        if didSucceed || isDisabled { return true }
+        return !wasRetryingAutoOff
+    }
+
     static func timerDeadline(isOnManually: Bool, settings: AutoSettings, now: Date) -> Date? {
         guard isOnManually, settings.timerHours > 0 else { return nil }
         return now.addingTimeInterval(TimeInterval(settings.timerHours) * secondsPerHour)
