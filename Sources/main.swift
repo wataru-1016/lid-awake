@@ -2,18 +2,15 @@ import AppKit
 
 // `--status` を付けると、画面を出さずに読み取った状態だけを表示して終わる (動作確認用)。
 if CommandLine.arguments.contains("--status") {
-    let status = PowerControl.readStatus()
-    print("sleepDisabled=\(status.isSleepDisabled) onBattery=\(status.isOnBattery) "
-        + "battery=\(status.batteryPercent.map(String.init) ?? "unknown") "
-        + "passwordless=\(status.canSwitchWithoutPassword) "
-        + "chargeLimit=\(status.chargeLimit.text)")
-    exit(0)
-}
-
-// `--check-battlimit` は、標準入力の `pmset -g battlimit` の出力を判定して結果だけを表示する (動作確認用)。
-if CommandLine.arguments.contains("--check-battlimit") {
-    let input = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    print(PowerControl.parseChargeLimit(input).text)
+    switch PowerControl.readStatus() {
+    case .ok(let status):
+        print("sleepDisabled=\(status.isSleepDisabled) onBattery=\(status.isOnBattery) "
+            + "battery=\(status.batteryPercent.map(String.init) ?? "unknown") "
+            + "passwordless=\(status.canSwitchWithoutPassword) "
+            + "chargeLimit=\(status.chargeLimit.text)")
+    case .failed(let reason):
+        print("failed=\(reason)")
+    }
     exit(0)
 }
 

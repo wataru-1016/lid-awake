@@ -31,7 +31,7 @@ enum Shell {
 }
 
 /// ある時点の電源の状態。
-struct PowerStatus: Sendable {
+struct PowerStatus: Sendable, Equatable {
     let isSleepDisabled: Bool
     let isOnBattery: Bool
     let batteryPercent: Int?
@@ -58,6 +58,12 @@ enum ChargeLimit: Sendable, Equatable {
     }
 }
 
+/// 状態を読んだ結果。読み取れなかったときは、OFF や電源接続と見なさずに失敗として返す。
+enum StatusReading: Sendable {
+    case ok(PowerStatus)
+    case failed(String)
+}
+
 enum ToggleOutcome: Sendable {
     case succeeded
     case cancelled
@@ -73,20 +79,37 @@ enum PowerControl {
     private static let chargeLimitHeader = "Battery level limits"
     private static let chargeLimitKey = "chargeSocLimitSoc"
     private static let validChargeLimits = 1...100
+    /// `pmset -g` が正常に出力したときに必ず含まれる見出し。
+    private static let settingsHeader = "System-wide power settings:"
+    private static let batteryPowerMarker = "'Battery Power'"
+    private static let acPowerMarker = "'AC Power'"
 
     /// macOS の設定そのものを読む。アプリ側では状態を持たない。
-    static func readStatus() -> PowerStatus {
-        let settings = Shell.run(pmsetPath, ["-g"]).output
-        let battery = Shell.run(pmsetPath, ["-g", "batt"]).output
-        return PowerStatus(
-            isSleepDisabled: parseSleepDisabled(settings),
-            isOnBattery: battery.contains("'Battery Power'"),
-            batteryPercent: parseBatteryPercent(battery),
+    static func readStatus() -> StatusReading {
+        let settings = Shell.run(pmsetPath, ["-g"])
+        guard settings.status == 0, let isSleepDisabled = parseSleepDisabled(settings.output) else {
+            return .failed("スリープ防止の設定を読み取れません")
+        }
+        let battery = Shell.run(pmsetPath, ["-g", "batt"])
+        guard battery.status == 0, let isOnBattery = parseIsOnBattery(battery.output) else {
+            return .failed("電源の状態を読み取れません")
+        }
+        return .ok(PowerStatus(
+            isSleepDisabled: isSleepDisabled,
+            isOnBattery: isOnBattery,
+            batteryPercent: parseBatteryPercent(battery.output),
             canSwitchWithoutPassword: parseCanTurnOffWithoutPassword(
                 Shell.run(sudoPath, ["-n", "-l"]).output
             ),
             chargeLimit: readChargeLimit()
-        )
+        ))
+    }
+
+    /// どちらの電源で動いているか。どちらの印も無いときは、電源接続と見なさずに nil を返す。
+    static func parseIsOnBattery(_ text: String) -> Bool? {
+        if text.contains(batteryPowerMarker) { return true }
+        if text.contains(acPowerMarker) { return false }
+        return nil
     }
 
     /// `pmset -g battlimit` から、今かかっている充電上限を読む。この引数は man に載っていないので、
@@ -128,9 +151,11 @@ enum PowerControl {
         }
     }
 
-    /// `SleepDisabled 1` の行があれば ON。行が無いときは OFF として扱う。
-    static func parseSleepDisabled(_ text: String) -> Bool {
-        firstMatch(in: text, pattern: #"SleepDisabled\s+(\d+)"#) == "1"
+    /// `SleepDisabled 1` の行があれば ON。見出しはあるのに行が無いのは、一度も設定していない正常な OFF。
+    /// 見出しも無いときは読み取りの失敗なので、OFF と見なさずに nil を返す。
+    static func parseSleepDisabled(_ text: String) -> Bool? {
+        guard text.contains(settingsHeader) else { return nil }
+        return firstMatch(in: text, pattern: #"SleepDisabled\s+(\d+)"#) == "1"
     }
 
     static func parseBatteryPercent(_ text: String) -> Int? {
