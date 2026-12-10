@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let legacyAutoOffOnUnplugKey = "autoOffOnUnplug"
     private static let unplugOffMinutesKey = "unplugOffMinutes"
     private static let unplugOffNever = -1
-    private static let unplugOffChoicesInMinutes = [0, 5, 15, 30, 60]
+    private static let unplugOffChoicesInMinutes = [0, 5, 15, 30, 60, 120, 180, 240]
     private static let secondsPerMinute: TimeInterval = 60
     private static let batterySettingsURL = "x-apple.systempreferences:com.apple.Battery-Settings.extension"
     private static let timerHoursKey = "timerHours"
